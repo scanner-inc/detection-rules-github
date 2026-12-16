@@ -34,6 +34,9 @@ alert_template:
   - label: To enterprise
     value: "{{@alert.results_table.rows[0].to_business}}"
     use_for_dedup: true
+  - label: Event ID
+    value: "{{@alert.results_table.rows[0]._document_id}}"
+    use_for_dedup: true
 event_sink_keys:
 - high_severity_alerts
 tags:
@@ -46,7 +49,7 @@ tests:
   now_timestamp: "2026-08-06T18:27:00.000Z"
   dataset_format: FlatTable
   dataset_inline: |
-    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"org.transfer","actor":"alice","org":"my-org","from_business":"my-enterprise","to_business":"other-enterprise"}
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"org.transfer","actor":"alice","org":"my-org","from_business":"my-enterprise","to_business":"other-enterprise","_document_id":"AbCdEf123456"}
   expected_detection_result: true
 - name: FP - unrelated GitHub audit action
   now_timestamp: "2026-08-06T18:27:00.000Z"

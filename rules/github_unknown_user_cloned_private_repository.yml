@@ -33,7 +33,7 @@ alert_template:
     use_for_dedup: true
   - label: Protocol
     value: "{{@alert.results_table.rows[0].transport_protocol_name}}"
-    use_for_dedup: false
+    use_for_dedup: true
   - label: Clones
     value: "{{@alert.results_table.rows[0].clones}}"
     use_for_dedup: false
