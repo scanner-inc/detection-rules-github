@@ -16,17 +16,32 @@ description: |-
 
   Adding members to this highly privileged role should be monitored, as an attacker with unauthorized access could seek to persist by adding additional roles.
 
+  The rule sends one alert per event. Each alert shows both the GitHub login that made the change (`actor`) and the login that was granted the enterprise owner role (`user`). These are usually different people: an existing owner adds someone else.
+
+  If your environment maps GitHub logins to email addresses (for example, with a VRL transformation and a lookup table keyed on SSO identity), you can add those email fields to the alert template.
+
   ## Triage and response
-  1. Determine if the change made by the actor is authorized.
-  2. If the change was unauthorized or unexpected, initiate the organization's incident response process and investigate.
+  1. Confirm which account (`user`) was granted the enterprise owner role, and whether the change made by the actor (`actor`) is authorized.
+  2. If the change was unauthorized or unexpected, initiate your organization's incident response process and investigate.
 severity: High
 query_text: |-
   @scnr.source_type:github
   action:business.add_admin
-  | groupbycount(actor)
-  | where @q.count > 0
 time_range_s: 300
 run_frequency_s: 60
+alert_per_row: true
+dedup_window_s: 3600
+alert_template:
+  info:
+  - label: Actor
+    value: "{{@alert.results_table.rows[0].actor}}"
+    use_for_dedup: true
+  - label: Account added as owner
+    value: "{{@alert.results_table.rows[0].user}}"
+    use_for_dedup: true
+  - label: Enterprise
+    value: "{{@alert.results_table.rows[0].business}}"
+    use_for_dedup: false
 event_sink_keys:
 - high_severity_alerts
 tags:
@@ -34,3 +49,16 @@ tags:
 - techniques.t1098.account_manipulation
 - source.github
 - tactics.ta0003.persistence
+tests:
+- name: TP - enterprise owner added by a different account
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"business.add_admin","actor":"alice","user":"bob","business":"my-enterprise"}
+  expected_detection_result: true
+- name: FP - unrelated GitHub audit action
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"org.secret_scanning_push_protection_custom_message_enabled","actor":"alice","user":"alice"}
+  expected_detection_result: false
