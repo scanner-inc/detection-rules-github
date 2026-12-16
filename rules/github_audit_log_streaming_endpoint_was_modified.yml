@@ -9,6 +9,8 @@ description: |-
 
   This rule monitors changes to GitHub audit log streaming settings, as alterations could degrade an organization's security posture by disrupting the flow of audit logs into centralized storage.
 
+  The rule sends one alert per event. Each alert shows the actor (`actor`), organization (`org`) and enterprise (`business`).
+
   ## Triage and response
 
   1. Determine if the change made by the actor is authorized.
@@ -17,10 +19,24 @@ severity: Medium
 query_text: |-
   @scnr.source_type:github
   action:audit_log_streaming.update
-  | groupbycount(actor)
-  | where @q.count > 0
 time_range_s: 300
 run_frequency_s: 60
+alert_per_row: true
+dedup_window_s: 3600
+alert_template:
+  info:
+  - label: Actor
+    value: "{{@alert.results_table.rows[0].actor}}"
+    use_for_dedup: true
+  - label: Organization
+    value: "{{@alert.results_table.rows[0].org}}"
+    use_for_dedup: true
+  - label: Enterprise
+    value: "{{@alert.results_table.rows[0].business}}"
+    use_for_dedup: true
+  - label: Event ID
+    value: "{{@alert.results_table.rows[0]._document_id}}"
+    use_for_dedup: true
 event_sink_keys:
 - medium_severity_alerts
 tags:
@@ -28,3 +44,16 @@ tags:
 - source.github
 - techniques.t1562.impair_defenses
 - tactics.ta0005.defense_evasion
+tests:
+- name: TP - matching event
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"audit_log_streaming.update","actor":"alice","org":"my-org","business":"my-enterprise","_document_id":"AbCdEf123456"}
+  expected_detection_result: true
+- name: FP - unrelated GitHub audit action
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"org.update_member","actor":"alice","org":"my-org"}
+  expected_detection_result: false

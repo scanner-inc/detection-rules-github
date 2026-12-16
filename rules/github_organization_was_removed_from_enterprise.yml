@@ -7,6 +7,8 @@ description: |-
   ## Strategy
   This rule monitors GitHub audit logs for removals of organizations from an enterprise account, which could compromise security controls and the overall security posture.
 
+  The rule sends one alert per event. Each alert shows the actor (`actor`), organization removed (`org`) and enterprise (`business`).
+
   ## Triage and response
   1. Determine if the change made by the actor is authorized.
   2. If the change was unauthorized or unexpected, initiate the incident response process and investigate.
@@ -14,10 +16,24 @@ severity: High
 query_text: |-
   @scnr.source_type:github
   action:business.remove_organization
-  | groupbycount(actor)
-  | where @q.count > 0
 time_range_s: 300
 run_frequency_s: 60
+alert_per_row: true
+dedup_window_s: 3600
+alert_template:
+  info:
+  - label: Actor
+    value: "{{@alert.results_table.rows[0].actor}}"
+    use_for_dedup: true
+  - label: Organization removed
+    value: "{{@alert.results_table.rows[0].org}}"
+    use_for_dedup: true
+  - label: Enterprise
+    value: "{{@alert.results_table.rows[0].business}}"
+    use_for_dedup: true
+  - label: Event ID
+    value: "{{@alert.results_table.rows[0]._document_id}}"
+    use_for_dedup: true
 event_sink_keys:
 - high_severity_alerts
 tags:
@@ -25,3 +41,16 @@ tags:
 - source.github-telemetry
 - tactics.ta0040.impact
 - source.github
+tests:
+- name: TP - matching event
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"business.remove_organization","actor":"alice","org":"my-org","business":"my-enterprise","_document_id":"AbCdEf123456"}
+  expected_detection_result: true
+- name: FP - unrelated GitHub audit action
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"org.update_member","actor":"alice","org":"my-org"}
+  expected_detection_result: false

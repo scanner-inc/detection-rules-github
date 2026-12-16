@@ -7,7 +7,11 @@ description: |-
 
   ## Strategy
 
-  This rule monitors GitHub audit logs for changes from private to public visibility. Private repositories often contain sensitive information and should only be made public with organizational approval.
+  This rule monitors GitHub audit logs for changes from private or internal to public visibility. Private and internal repositories often contain sensitive information and should only be made public with organizational approval.
+
+  Despite its name, this rule also covers internal repositories. An internal repository is visible only to members of the enterprise, so making it public exposes it to anyone, just like a private one. The name is kept so that existing deployments of the rule keep working.
+
+  The rule sends one alert per event. Each alert shows the actor (`actor`), repository (`repo`) and organization (`org`).
 
   ## Triage and response
 
@@ -17,12 +21,26 @@ severity: High
 query_text: |-
   @scnr.source_type:github
   action:repo.access
-  previous_visibility:private
+  previous_visibility:(private internal)
   visibility:public
-  | groupbycount(repo)
-  | where @q.count > 0
 time_range_s: 300
 run_frequency_s: 60
+alert_per_row: true
+dedup_window_s: 3600
+alert_template:
+  info:
+  - label: Actor
+    value: "{{@alert.results_table.rows[0].actor}}"
+    use_for_dedup: true
+  - label: Repository
+    value: "{{@alert.results_table.rows[0].repo}}"
+    use_for_dedup: true
+  - label: Organization
+    value: "{{@alert.results_table.rows[0].org}}"
+    use_for_dedup: false
+  - label: Event ID
+    value: "{{@alert.results_table.rows[0]._document_id}}"
+    use_for_dedup: true
 event_sink_keys:
 - high_severity_alerts
 tags:
@@ -30,3 +48,28 @@ tags:
 - tactics.ta0009.collection
 - source.github
 - techniques.t1213.data_from_information_repositories
+tests:
+- name: TP - matching event
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"repo.access","actor":"alice","repo":"my-org/secret-repo","org":"my-org","previous_visibility":"private","visibility":"public","_document_id":"AbCdEf123456"}
+  expected_detection_result: true
+- name: FP - unrelated GitHub audit action
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"org.update_member","actor":"alice","org":"my-org"}
+  expected_detection_result: false
+- name: FP - private repository made internal
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"repo.access","actor":"alice","repo":"my-org/secret-repo","org":"my-org","previous_visibility":"private","visibility":"internal"}
+  expected_detection_result: false
+- name: TP - internal repository made public
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"repo.access","actor":"alice","repo":"my-org/internal-repo","org":"my-org","previous_visibility":"internal","visibility":"public"}
+  expected_detection_result: true

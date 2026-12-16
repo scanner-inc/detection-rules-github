@@ -9,6 +9,8 @@ description: |-
 
   This rule monitors GitHub audit logs for repository clones where the actor is unspecified.
 
+  The rule sends one alert per `repo` and `transport_protocol_name`, with a count. Each alert shows the repository (`repo`), protocol (`transport_protocol_name`) and clones (`clones`).
+
   ## Triage and response
 
   1. Check if the IP address associated with the clone action belongs to a known corporate device.
@@ -19,10 +21,22 @@ query_text: |-
   action:git.clone
   (not repository_public:true)
   (not actor:*)
-  | groupbycount(actor)
-  | where @q.count > 0
+  | stats count() as clones by repo, transport_protocol_name
 time_range_s: 300
 run_frequency_s: 60
+alert_per_row: true
+dedup_window_s: 3600
+alert_template:
+  info:
+  - label: Repository
+    value: "{{@alert.results_table.rows[0].repo}}"
+    use_for_dedup: true
+  - label: Protocol
+    value: "{{@alert.results_table.rows[0].transport_protocol_name}}"
+    use_for_dedup: true
+  - label: Clones
+    value: "{{@alert.results_table.rows[0].clones}}"
+    use_for_dedup: false
 event_sink_keys:
 - medium_severity_alerts
 tags:
@@ -30,3 +44,22 @@ tags:
 - source.github-telemetry
 - source.github
 - tactics.ta0010.exfiltration
+tests:
+- name: TP - matching event
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"git.clone","repo":"my-org/app","repository_public":"false","transport_protocol_name":"ssh"}
+  expected_detection_result: true
+- name: FP - unrelated GitHub audit action
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"org.update_member","actor":"alice","org":"my-org"}
+  expected_detection_result: false
+- name: FP - clone by a known user
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"git.clone","repo":"my-org/app","repository_public":"false","transport_protocol_name":"ssh","actor":"alice"}
+  expected_detection_result: false

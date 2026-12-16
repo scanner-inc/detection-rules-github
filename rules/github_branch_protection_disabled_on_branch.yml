@@ -7,6 +7,8 @@ description: |-
   ## Strategy
   This rule monitors audit logs for instances when branch protection has been disabled. Organizations can safeguard important branches by establishing branch protection rules, which dictate whether collaborators can delete or force push to the branch and set requirements for any pushes, such as passing status checks or maintaining a linear commit history. Disabling this protection may weaken the organization's security posture.
 
+  The rule sends one alert per event. Each alert shows the actor (`actor`), repository (`repo`) and branch (`name`).
+
   ## Triage and response
   1. Determine if the change made by the actor is authorized.
   2. If the change was unauthorized or unexpected, initiate the organization's incident response process and investigate.
@@ -14,10 +16,24 @@ severity: Low
 query_text: |-
   @scnr.source_type:github
   action:protected_branch.destroy
-  | groupbycount(actor)
-  | where @q.count > 0
 time_range_s: 300
 run_frequency_s: 60
+alert_per_row: true
+dedup_window_s: 3600
+alert_template:
+  info:
+  - label: Actor
+    value: "{{@alert.results_table.rows[0].actor}}"
+    use_for_dedup: true
+  - label: Repository
+    value: "{{@alert.results_table.rows[0].repo}}"
+    use_for_dedup: true
+  - label: Branch
+    value: "{{@alert.results_table.rows[0].name}}"
+    use_for_dedup: true
+  - label: Event ID
+    value: "{{@alert.results_table.rows[0]._document_id}}"
+    use_for_dedup: true
 event_sink_keys:
 - low_severity_alerts
 tags:
@@ -25,3 +41,16 @@ tags:
 - techniques.t1562.impair_defenses
 - source.github
 - tactics.ta0005.defense_evasion
+tests:
+- name: TP - matching event
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"protected_branch.destroy","actor":"alice","repo":"my-org/app","name":"main","_document_id":"AbCdEf123456"}
+  expected_detection_result: true
+- name: FP - unrelated GitHub audit action
+  now_timestamp: "2026-08-06T18:27:00.000Z"
+  dataset_format: FlatTable
+  dataset_inline: |
+    {"@scnr.datetime":"2026-08-06T18:26:13.107000000Z","@scnr.source_type":"github","action":"org.update_member","actor":"alice","org":"my-org"}
+  expected_detection_result: false
